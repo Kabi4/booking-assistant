@@ -1,5 +1,7 @@
 # Booking Assistant
 
+![CI](https://github.com/Kabi4/booking-assistant/actions/workflows/ci.yml/badge.svg)
+
 Book appointments in plain English: "Book me with Dr. Rao next Tuesday afternoon"
 → checks real availability → books the slot.
 
