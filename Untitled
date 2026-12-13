@@ -1,0 +1,21 @@
+2. Architecture diagram (about 30 min)
+
+Boxes:
+
+Browser (Next.js chat UI)
+NestJS API (auth, chat endpoint, booking service)
+LLM API
+PostgreSQL (users, providers, slots, bookings)
+
+Number the steps of the tool-calling loop:
+
+The user sends a message.
+The API sends that message to the LLM, along with the tool definitions.
+The LLM replies with "call check_availability".
+The API runs the database query.
+The API sends the result back to the LLM.
+The LLM replies with "call create_booking".
+The API inserts the booking. A unique constraint blocks any double-booking.
+The LLM's final answer streams back to the UI.
+
+Label the key design point on the diagram: the LLM never touches the database. It can only ask to call a tool, and your API validates and runs it. That's your protection against prompt injection, and interviewers will ask about it.
