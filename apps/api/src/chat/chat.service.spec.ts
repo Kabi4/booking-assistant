@@ -8,11 +8,24 @@ const toolUse = (id: string, name: string, input: unknown) => ({
   content: [{ type: 'tool_use', id, name, input }],
 });
 
+type FakeMessage = { stop_reason: string; content: { type: string; text?: string }[] };
+// Mimics the SDK stream: async-iterable text deltas plus finalMessage().
+function fakeStream(message: FakeMessage) {
+  return {
+    async *[Symbol.asyncIterator]() {
+      for (const b of message.content) {
+        if (b.type === 'text') yield { type: 'content_block_delta', delta: { type: 'text_delta', text: b.text } };
+      }
+    },
+    finalMessage: async () => message,
+  };
+}
+
 function setup(responses: unknown[]) {
   const create = vi.fn();
-  for (const r of responses) create.mockResolvedValueOnce(r);
+  for (const r of responses) create.mockReturnValueOnce(fakeStream(r as FakeMessage));
   const execute = vi.fn().mockResolvedValue({ ok: true, slots: [] });
-  const service = new ChatService({ beta: { messages: { create } } } as unknown as Anthropic, { execute } as unknown as BookingTools);
+  const service = new ChatService({ beta: { messages: { stream: create } } } as unknown as Anthropic, { execute } as unknown as BookingTools);
   return { service, create, execute };
 }
 
@@ -23,10 +36,10 @@ describe('ChatService tool loop', () => {
       text('Dr. Rao is free at 14:00.'),
     ]);
 
-    const reply = await service.reply([], 'Any slots on the 22nd?');
+    const reply = await service.reply([], 'Any slots on the 22nd?', 'user-1');
 
     expect(reply).toBe('Dr. Rao is free at 14:00.');
-    expect(execute).toHaveBeenCalledWith('check_availability', { date: '2026-12-22' });
+    expect(execute).toHaveBeenCalledWith('check_availability', { date: '2026-12-22' }, 'user-1');
     const secondCall = create.mock.calls[1][0];
     expect(secondCall.messages.at(-1)).toEqual({
       role: 'user',

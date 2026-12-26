@@ -32,12 +32,19 @@ export class ChatService {
     private readonly tools: BookingTools,
   ) {}
 
-  /** Runs the tool-calling loop: model -> tool request -> API validates and runs it -> result -> model. */
-  async reply(history: ChatTurn[], message: string): Promise<string> {
+  /** Non-streaming convenience wrapper: the whole reply as one string. */
+  async reply(history: ChatTurn[], message: string, userId: string | null = null): Promise<string> {
+    let out = '';
+    for await (const chunk of this.replyStream(history, message, userId)) out += chunk;
+    return out.trim();
+  }
+
+  /** Runs the tool-calling loop and yields text as the model writes it: model -> tool request -> API validates and runs it -> result -> model. */
+  async *replyStream(history: ChatTurn[], message: string, userId: string | null = null): AsyncGenerator<string> {
     const messages: Anthropic.Beta.BetaMessageParam[] = [...history, { role: 'user', content: message }];
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-      const response = await this.anthropic.beta.messages.create({
+      const stream = this.anthropic.beta.messages.stream({
         model: MODEL,
         max_tokens: 4096,
         betas: ['server-side-fallback-2026-07-01'],
@@ -46,10 +53,14 @@ export class ChatService {
         tools: [...TOOL_DEFINITIONS],
         messages,
       });
+      for await (const event of stream) {
+        if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') yield event.delta.text;
+      }
+      const response = await stream.finalMessage();
 
       if (response.stop_reason !== 'tool_use') {
-        if (response.stop_reason === 'refusal') return "Sorry, I can't help with that request.";
-        return response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n').trim();
+        if (response.stop_reason === 'refusal') yield "Sorry, I can't help with that request.";
+        return;
       }
 
       // Append the assistant turn unchanged (thinking blocks included), then answer every tool call in one user turn.
@@ -57,16 +68,16 @@ export class ChatService {
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
       for (const block of response.content) {
         if (block.type !== 'tool_use') continue;
-        results.push(await this.runTool(block));
+        results.push(await this.runTool(block, userId));
       }
       messages.push({ role: 'user', content: results });
     }
-    return 'Sorry, that took too many steps. Please try again with a simpler request.';
+    yield 'Sorry, that took too many steps. Please try again with a simpler request.';
   }
 
-  private async runTool(block: Anthropic.Beta.BetaToolUseBlock): Promise<Anthropic.Beta.BetaToolResultBlockParam> {
+  private async runTool(block: Anthropic.Beta.BetaToolUseBlock, userId: string | null): Promise<Anthropic.Beta.BetaToolResultBlockParam> {
     try {
-      const result = await this.tools.execute(block.name, block.input);
+      const result = await this.tools.execute(block.name, block.input, userId);
       return { type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(result), is_error: !result.ok };
     } catch (err) {
       this.logger.error(`Tool ${block.name} failed`, err instanceof Error ? err.stack : String(err));

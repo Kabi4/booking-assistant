@@ -149,10 +149,10 @@ describe('create_booking', () => {
     const slot = openSlot({ startsAt: new Date(Date.now() + 24 * HOUR) });
     const { tools, bookingRepo } = setup({ found: slot });
 
-    const result = await tools.execute('create_booking', input);
+    const result = await tools.execute('create_booking', input, 'user-1');
 
     expect(result).toMatchObject({ ok: true, booking_id: 'booking-1', provider: 'Dr. Rao', timezone: 'UTC' });
-    expect(bookingRepo.insert).toHaveBeenCalledWith({ slotId: SLOT_ID, customerName: 'Asha Verma', customerEmail: 'asha@example.com' });
+    expect(bookingRepo.insert).toHaveBeenCalledWith({ slotId: SLOT_ID, userId: 'user-1', customerName: 'Asha Verma', customerEmail: 'asha@example.com' });
   });
 
   it('reports slot_taken when the unique constraint blocks a double-booking', async () => {

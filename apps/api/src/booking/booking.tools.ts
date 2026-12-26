@@ -107,7 +107,7 @@ export class BookingTools {
     };
   }
 
-  async createBooking(input: z.infer<typeof createBookingSchema>): Promise<ToolResult> {
+  async createBooking(input: z.infer<typeof createBookingSchema>, userId: string | null = null): Promise<ToolResult> {
     const slot = await this.slots.findOne({ where: { id: input.slot_id }, relations: { provider: true } });
     if (!slot || slot.startsAt <= new Date()) {
       return { ok: false, error: 'slot_unavailable', message: 'That slot does not exist or is in the past.' };
@@ -116,6 +116,7 @@ export class BookingTools {
     try {
       const { identifiers } = await this.bookings.insert({
         slotId: slot.id,
+        userId,
         customerName: input.customer_name,
         customerEmail: input.customer_email,
       });
@@ -139,15 +140,33 @@ export class BookingTools {
     }
   }
 
+  /** The signed-in user's bookings, latest appointment first. */
+  async listForUser(userId: string) {
+    const rows = await this.bookings.find({
+      where: { userId },
+      relations: { slot: { provider: true } },
+      order: { slot: { startsAt: 'DESC' } },
+    });
+    return rows.map((b) => ({
+      id: b.id,
+      status: b.status,
+      provider: b.slot.provider.name,
+      specialty: b.slot.provider.specialty,
+      starts_at: b.slot.startsAt.toISOString(),
+      ends_at: b.slot.endsAt.toISOString(),
+      customer_name: b.customerName,
+    }));
+  }
+
   /** Entry point for the LLM: validates untrusted tool input, then runs the matching tool. */
-  async execute(name: string, rawInput: unknown): Promise<ToolResult> {
+  async execute(name: string, rawInput: unknown, userId: string | null = null): Promise<ToolResult> {
     if (name === 'check_availability') {
       const parsed = checkAvailabilitySchema.safeParse(rawInput);
       return parsed.success ? this.checkAvailability(parsed.data) : invalid(parsed.error);
     }
     if (name === 'create_booking') {
       const parsed = createBookingSchema.safeParse(rawInput);
-      return parsed.success ? this.createBooking(parsed.data) : invalid(parsed.error);
+      return parsed.success ? this.createBooking(parsed.data, userId) : invalid(parsed.error);
     }
     return { ok: false, error: 'unknown_tool', message: `No tool named ${name}.` };
   }

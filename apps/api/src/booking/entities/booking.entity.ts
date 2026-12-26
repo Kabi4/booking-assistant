@@ -9,6 +9,7 @@ export type BookingStatus = 'confirmed' | 'cancelled';
 export class Booking {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Column({ name: 'slot_id', type: 'uuid' }) slotId: string;
+  @Column({ name: 'user_id', type: 'text', nullable: true }) userId: string | null;
   @Column({ name: 'customer_name', type: 'text' }) customerName: string;
   @Column({ name: 'customer_email', type: 'text' }) customerEmail: string;
   @Column({ type: 'text', default: 'confirmed' }) status: BookingStatus;
